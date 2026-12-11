@@ -1,0 +1,54 @@
+name: Build Linux
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Linux native build deps
+        # uiohook-napi and electron-overlay-window's X11 backends link against
+        # the X11/xcb dev headers. libfuse2 is the AppImage Type 2 runtime
+        # dependency used by electron-builder's appimagetool. Building on
+        # 22.04 (glibc 2.35) keeps the AppImage compatible with most 2022+ distros.
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+              libxcb1-dev libxtst-dev libxss-dev libxkbfile-dev \
+              libx11-dev libxext-dev libxrandr-dev libxinerama-dev \
+              libxcursor-dev libxi-dev libxkbcommon-dev libfuse2
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test
+        run: npm run test
+
+      - name: Build
+        run: npm run build
+
+      - name: Build AppImage
+        run: npx electron-builder --linux AppImage --x64 --publish never
+
+      - name: Extract version
+        id: version
+        run: echo "version=$(node -p 'require("./package.json").version')" >>"$GITHUB_OUTPUT"
+
+      - name: Upload AppImage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Scalpel-${{ steps.version.outputs.version }}-linux-x64
+          path: dist/Scalpel.AppImage
+          if-no-files-found: error
+          retention-days: 14
